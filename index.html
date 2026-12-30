@@ -25,6 +25,7 @@ nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#03050af2;pad
 nav button{background:none;opacity:.55;font-size:14px}nav button.on{opacity:1;background:#ffffff1c}
 .g{color:#4ade80}.o{color:#fb7185}.b{color:#60c8ff}
 svg{width:100%;display:block}
+.tabla{overflow-x:auto;padding:0}table{border-collapse:collapse;font-size:12px;white-space:nowrap}td,th{padding:6px 8px;text-align:right;border-bottom:1px solid #ffffff14}th{position:sticky;left:0;background:#0b1220;text-align:left;font-weight:600;max-width:150px;overflow:hidden;text-overflow:ellipsis}th.sub{font-weight:400;padding-left:22px}
 .t{background:none;padding:0;backdrop-filter:none}.t summary{justify-content:flex-start}.t summary b:last-child{margin-left:auto}.t summary::before{content:'+';width:12px}.t[open] summary::before{content:'−'}
 </style>
 </head>
@@ -41,7 +42,7 @@ const num=v=>+String(v).replace(/\D/g,'')||0;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 let S={base:now,ini:0,col:0,tx:[],ents:[{id:'tc',n:'Tarjeta Banco de Chile',card:1,cupo:0,cierre:25,pago:10,tasa:0},{id:'cta',n:'Cuenta o efectivo'}]};
 try{const g=localStorage.getItem(KEY);if(g)S=JSON.parse(g)}catch(e){}
-let tab='Inicio',tipo='gasto',lineas=[],rango=3,nm=3,sel='';
+let tab='Inicio',tipo='gasto',lineas=[],rango=3,nm=3,modo='monto',cerr={};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('No se pudo guardar en este navegador')}render()};
 const TIPOS={gasto:'Gasto del día',cuota:'Compra en cuotas',fijo:'Gasto fijo mensual',sue:'Sueldo mensual',ing:'Ingreso esperado',fan:'Costo fantasma (monto estimado)'};
 
@@ -56,7 +57,7 @@ function mes(m){const r={in:0,out:0,items:[]};
   else if(t.type=='cuota'){if(k>=0&&k<t.n){v=t.m;extra=` (cuota ${k+1} de ${t.n})`}}
   else if(k==0)v=t.m;
   if(v){const inc=t.type=='sue'||t.type=='ing';r[inc?'in':'out']+=v;r.items.push([t.d,inc?v:-v,inc?'Ingresos':(S.ents.find(e=>e.id==t.ent)||{n:'Otros'}).n,extra])}
-  for(const p of t.parts||[])if(p.paid&&mi(p.paid)==m){r.in+=p.m;r.items.push(['Te pagó '+p.q,p.m,'Te pagaron',''])}}
+  for(const p of t.parts||[])for(const f of p.ks?Object.values(p.pagos):p.paid?[p.paid]:[])if(mi(f)==m){r.in+=p.m;r.items.push(['Te pagó '+p.q,p.m,'Te pagaron',''])}}
  return r}
 
 function fin(){return Math.max(now+11,now+nm-1,...S.tx.map(t=>t.type=='cuota'?mesPago(t)+t.n-1:t.type=='gasto'?mesPago(t):t.type=='ing'?mi(t.f):now))}
@@ -80,11 +81,11 @@ Inicio(){const a=serie(),prox=a.filter(x=>x.m>=now),f=prox.slice(0,3),pas=a.filt
  ${grafico(a)}
  ${pas.length?`<h2>Saldos acumulados</h2><div class="c">${pas.reverse().map(x=>`<div class="r"><span>${nom(x.m)}</span><b>${$$(x.s)}</b></div>`).join('')}</div>`:''}`},
 
-Detalle(){const a=serie(),l=a.filter(x=>sel===''||x.m==sel).flatMap(x=>x.items),g={};
- for(const[d,v,gr,ex]of l){const o=g[gr]=g[gr]||{},k=d+(sel===''?'':ex);o[k]=(o[k]||0)+v}
- const suma=o=>Object.values(o).reduce((x,y)=>x+y,0),col=v=>v>0?'g':'o';
- return `<h1>Detalle</h1><button class="s" data-t="Inicio">Volver</button><select id="sel" aria-label="Mes"><option value="">Todos los meses (hasta ${nom(fin())})</option>${a.map(x=>`<option value="${x.m}" ${x.m===sel?'selected':''}>${nom(x.m)}</option>`).join('')}</select>
- <div class="c">${Object.entries(g).map(([n,o])=>`<details class="t" open><summary class="r"><b>${esc(n)}</b><b class="${col(suma(o))}">${$$(suma(o))}</b></summary>${Object.entries(o).map(([d,v])=>`<div class="r" style="padding-left:20px"><span>${esc(d)}</span><span class="${col(v)}">${$$(v)}</span></div>`).join('')}</details>`).join('')||'<small>Sin movimientos en este período.</small>'}<div class="r"><b>Total</b><b>${$$(l.reduce((x,y)=>x+y[1],0))}</b></div></div>`},
+Detalle(){const a=serie(),g={};
+ a.forEach((x,i)=>{for(const[d,v,gr]of x.items){const o=g[gr]=g[gr]||{};(o[d]=o[d]||a.map(()=>0))[i]+=v}});
+ const celdas=l=>l.map((v,i)=>`<td class="${v>0?'g':v<0?'o':''}" ${a[i].m==now?'data-hoy':''}>${v?$$(v):''}</td>`).join('');
+ const filas=Object.entries(g).map(([n,o])=>`<tr><th><button class="s" data-a="grupo" data-i="${esc(n)}">${cerr[n]?'+':'−'} ${esc(n)}</button></th>${celdas(a.map((_,i)=>Object.values(o).reduce((s,l)=>s+l[i],0)))}</tr>`+(cerr[n]?'':Object.entries(o).map(([d,l])=>`<tr><th class="sub">${esc(d)}</th>${celdas(l)}</tr>`).join(''))).join('');
+ return `<h1>Detalle</h1><button class="s" data-t="Inicio">Volver</button><div class="c tabla"><table><tr><th></th>${a.map(x=>`<td>${nom(x.m).slice(0,3)} ${String(Math.floor(x.m/12)).slice(2)}</td>`).join('')}</tr>${filas}<tr><th><b>Saldo</b></th>${a.map(x=>`<td class="b">${$$(x.s)}</td>`).join('')}</tr></table></div>`},
 
 Proyección(){const c=tipo=='cuota',split=tipo=='gasto'||c,inc=tipo=='sue'||tipo=='ing';
  return `<h1>Proyección</h1><div class="c"><label for="tipo">Qué vas a agregar</label><select id="tipo">${Object.entries(TIPOS).map(([k,v])=>`<option value="${k}" ${k==tipo?'selected':''}>${v}</option>`).join('')}</select>
@@ -92,13 +93,14 @@ Proyección(){const c=tipo=='cuota',split=tipo=='gasto'||c,inc=tipo=='sue'||tipo
  ${c?campo('n','Cuotas que quedan')+'<label for="int">Interés</label><select id="int"><option value="">Sin interés</option><option value="1">Con la tasa de la entidad</option></select>':''}
  ${campo('f',c?'Fecha de compra (o de la próxima cuota)':inc||tipo=='fijo'||tipo=='fan'?'Primera fecha':'Fecha',iso,'type="date"')}
  ${inc?'':`<label for="ent">Entidad</label><select id="ent">${S.ents.map(e=>`<option value="${e.id}">${esc(e.n)}</option>`).join('')}</select>`}
- ${split?`<button class="s" data-a="linea">Dividir monto</button>${lineas.map((l,i)=>`<div class="r"><input aria-label="Quién" data-q="${i}" value="${esc(l.q)}" placeholder="Quién"><input aria-label="Monto" data-m="${i}" value="${l.m}" inputmode="numeric" data-miles placeholder="Monto"><button class="s" data-a="quitar" data-i="${i}">✕</button></div>`).join('')}<small id="resto"></small>`:''}
+ ${split?`${c?`<label for="modo">Cómo dividir las cuotas</label><select id="modo"><option value="monto">Cada cuota se reparte en montos</option><option value="num" ${modo=='num'?'selected':''}>Cada uno paga cuotas enteras</option></select>`:''}<button class="s" data-a="linea">${c?'Dividir cuotas':'Dividir monto'}</button>${lineas.map((l,i)=>`<div class="r"><input aria-label="Quién" data-q="${i}" value="${esc(l.q)}" placeholder="Quién"><input aria-label="Monto" data-m="${i}" value="${l.m}" inputmode="numeric" data-miles placeholder="${c&&modo=='num'?'N° de cuotas':'Monto'}"><button class="s" data-a="quitar" data-i="${i}">✕</button></div>`).join('')}<small id="resto"></small>`:''}
  <button data-a="add">Guardar</button></div>
  ${S.tx.some(t=>t.type=='fan')?`<h2>Fantasmas de ${nom(now)}</h2><div class="c">${S.tx.filter(t=>t.type=='fan'&&now>=mesPago(t)&&(t.hasta==null||now<=t.hasta)).map(t=>`<label for="r${t.id}">${esc(t.d)}: ${t.real&&t.real[now]!=null?'real '+$$(t.real[now]):'estimado '+$$(t.m)}</label><div class="r"><input id="r${t.id}" inputmode="numeric" data-miles placeholder="Monto real"><button class="s" data-a="real" data-i="${t.id}">Anotar</button></div>`).join('')||'<small>Ninguno se paga este mes.</small>'}</div>`:''}
  <h2>Guardados</h2><div class="c">${S.tx.slice().reverse().map(t=>`<div class="r"><span>${esc(t.d)}<small>${TIPOS[t.type]}, ${t.f}${t.type=='cuota'?`, ${t.n} cuotas`:''}${t.hasta!=null?', terminado':''}</small></span><span>${$$(t.m)} ${['sue','fijo','fan'].includes(t.type)&&t.hasta==null?`<button class="s" data-a="fin" data-i="${t.id}">Terminar</button>`:''}<button class="s" data-a="del" data-i="${t.id}">Borrar</button></span></div>`).join('')||'<small>Empieza por tu sueldo.</small>'}</div>`},
 
-Cobros(){const l=S.tx.flatMap(t=>(t.parts||[]).map((p,i)=>({t,p,i}))),tot=l.filter(x=>!x.p.paid).reduce((s,x)=>s+x.p.m,0);
- return `<h1>Por cobrar</h1><div class="big">${$$(tot)}</div><div class="c">${l.map(({t,p,i})=>`<div class="r"><span>${esc(p.q)}: ${$$(p.m)}<small>${esc(t.d)}</small></span><button class="s" data-a="pago" data-i="${t.id}" data-j="${i}">${p.paid?'Pagado ✓':'Marcar pagado'}</button></div>`).join('')||'<small>Usa “Dividir monto” al agregar un gasto.</small>'}</div>`},
+Cobros(){const l=S.tx.flatMap(t=>(t.parts||[]).flatMap((p,j)=>(p.ks||[null]).map(k=>({t,p,j,k,m:mesPago(t)+(k||0),ok:k==null?p.paid:p.pagos[k]})))).sort((x,y)=>x.m-y.m);
+ const pend=a=>a.filter(x=>!x.ok).reduce((s,x)=>s+x.p.m,0),meses=[...new Set(l.map(x=>x.m))];
+ return `<h1>Por cobrar</h1><div class="big">${$$(pend(l))}</div><div class="mid">pendiente en total</div>${meses.map(m=>{const f=l.filter(x=>x.m==m);return `<details ${m==now||(m<now&&pend(f))?'open':''}><summary class="r"><b>${nom(m)}</b><b>${$$(pend(f))}</b></summary>${f.map(x=>`<div class="r"><span>${esc(x.p.q)}: ${$$(x.p.m)}<small>${esc(x.t.d)}${x.k!=null?`, cuota ${x.k+1} de ${x.t.n}`:''}</small></span><button class="s" data-a="pago" data-i="${x.t.id}" data-j="${x.j}" data-k="${x.k??''}">${x.ok?'Pagado ✓':'Marcar pagado'}</button></div>`).join('')}</details>`}).join('')||'<div class="c"><small>Usa “Dividir” al agregar un gasto o una compra en cuotas.</small></div>'}`},
 
 Ajustes(){return `<h1>Ajustes</h1><div class="c">${plata('ini',`Saldo al comenzar ${nom(S.base)}`,S.ini)}${plata('col','Colchón que no quieres tocar',S.col)}</div>
  <h2>Entidades</h2>${S.ents.map(e=>`<details data-e="${e.id}"><summary>${esc(e.n)}<small>${e.card?'Tarjeta de crédito':'Cuenta o efectivo'}. Toca para editar</small></summary>${campo('n_'+e.id,'Nombre',e.n,'')}${e.card?plata('cupo_'+e.id,'Cupo',e.cupo)+campo('cierre_'+e.id,'Día de cierre (facturación)',e.cierre)+campo('pago_'+e.id,'Día de pago',e.pago)+campo('tasa_'+e.id,'Interés mensual esperado (%)',e.tasa,'inputmode="decimal"'):''}<button class="s" data-a="delent" data-i="${e.id}">Borrar entidad</button></details>`).join('')}
@@ -110,34 +112,41 @@ function leer(){S.ini=(($('ini').value.trim()[0]=='-')?-1:1)*num($('ini').value)
  const dia=v=>Math.min(31,Math.max(1,num(v)));
  for(const e of S.ents){e.n=$('n_'+e.id).value.trim()||e.n;if(e.card)Object.assign(e,{cupo:num($('cupo_'+e.id).value),cierre:dia($('cierre_'+e.id).value),pago:dia($('pago_'+e.id).value),tasa:parseFloat($('tasa_'+e.id).value.replace(',','.'))||0})}}
 function render(){$('app').innerHTML=V[tab]();$('nav').innerHTML=Object.keys(V).filter(k=>k!='Detalle').map(k=>`<button class="${k==tab?'on':''}" data-t="${k}">${k}</button>`).join('');resto()}
-function resto(){const e=$('resto');if(!e||!lineas.length)return;const d=num($('m').value)-lineas.reduce((s,l)=>s+num(l.m),0);e.textContent=d==0?'Las líneas suman el total':d>0?'Falta repartir '+$$(d):'Te pasaste por '+$$(-d)}
+function cuota(){const n=num($('n').value),t=num($('m').value),e=S.ents.find(y=>y.id==$('ent').value),q=$('int').value?(e.tasa||0)/100:0;return n?Math.round(q?t*q/(1-(1+q)**-n):t/n):0}
+const meta=()=>tipo!='cuota'?num($('m').value):modo=='num'?num($('n').value):cuota();
+function resto(){const e=$('resto');if(!e)return;const c=tipo=='cuota',u=v=>c&&modo=='num'?v+' cuotas':$$(v),d=meta()-lineas.reduce((s,l)=>s+num(l.m),0);
+ e.textContent=(c?'Cada cuota: '+$$(cuota())+'. ':'')+(!lineas.length?'':d==0?'Las líneas cuadran':d>0?'Falta repartir '+u(d):'Te pasaste por '+u(-d))}
 /* conserva lo escrito al volver a dibujar */
 function redraw(){const v=[...document.querySelectorAll('#app [id]')].filter(e=>'value'in e).map(e=>[e.id,e.value]);render();v.forEach(([i,x])=>{if($(i))$(i).value=x});resto()}
 
 document.addEventListener('input',e=>{const d=e.target.dataset;if(d.miles!=null)e.target.value=miles(e.target.value);if(d.q!=null)lineas[d.q].q=e.target.value;if(d.m!=null)lineas[d.m].m=e.target.value;resto()});
-document.addEventListener('change',e=>{if(e.target.id=='sel'){sel=e.target.value===''?'':+e.target.value;render()}
+document.addEventListener('change',e=>{resto();if(e.target.id=='modo'){modo=e.target.value;lineas=[];redraw()}
  if(e.target.id=='tipo'){tipo=e.target.value;lineas=[];render()}
  if(e.target.id=='imp'&&e.target.files[0])e.target.files[0].text().then(x=>{try{const n=JSON.parse(x);if(!Array.isArray(n.tx)||!Array.isArray(n.ents))throw 0;S=n;save()}catch(_){alert('Ese archivo no es un respaldo válido')}})});
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const{t,a,i,j}=b.dataset;
  if(t){tab=t;lineas=[];render();return}
  const x=S.tx.find(t=>t.id==i);
  if(a=='rango'){rango=+i;render()}
- if(a=='todo'){tab='Detalle';sel='';render();scrollTo(0,0)}
+ if(a=='todo'){tab='Detalle';render();scrollTo(0,0);const h=document.querySelector('[data-hoy]');if(h)h.closest('.tabla').scrollLeft=h.offsetLeft-160}
+ if(a=='grupo'){const el=document.querySelector('.tabla'),x=el.scrollLeft;cerr[i]=!cerr[i];render();document.querySelector('.tabla').scrollLeft=x}
  if(a=='mas'){nm+=3;render()}
  if(a=='linea'){lineas.push({q:lineas.length?'Pareja':'Yo',m:''});redraw()}
  if(a=='quitar'){lineas.splice(i,1);redraw()}
  if(a=='del'){if(b.textContent=='Borrar'){b.textContent='¿Seguro?';return}S.tx=S.tx.filter(y=>y!=x);save()}
  if(a=='fin'){x.hasta=now;save()}
  if(a=='real'){const v=$('r'+i).value;if(!v)return alert('Escribe el monto real');(x.real=x.real||{})[now]=num(v);save()}
- if(a=='pago'){const p=x.parts[j];p.paid=p.paid?null:iso;save()}
+ if(a=='pago'){const p=x.parts[j],k=b.dataset.k;if(k===''){p.paid=p.paid?null:iso}else if(p.pagos[k])delete p.pagos[k];else p.pagos[k]=iso;save()}
  if(a=='add'){const total=num($('m').value),d=$('d').value.trim(),f=$('f').value;
   if(!d||!total||!f)return alert('Falta la descripción, el monto o la fecha');
-  if(lineas.length&&(lineas.some(l=>!l.q.trim()||!num(l.m))||lineas.reduce((s,l)=>s+num(l.m),0)!=total))return alert('Cada línea necesita nombre y monto, y deben sumar el total');
+  if(lineas.length&&(lineas.some(l=>!l.q.trim()||!num(l.m))||lineas.reduce((s,l)=>s+num(l.m),0)!=meta()))return alert('Cada línea necesita nombre y número, y deben cuadrar con lo que se reparte');
   const o={id:''+Date.now(),type:tipo,d,f,m:total,ent:$('ent')?$('ent').value:'cta'};
   if(tipo=='cuota'){o.n=num($('n').value);if(!o.n)return alert('Indica cuántas cuotas quedan');
-   const en=S.ents.find(y=>y.id==o.ent),r=$('int').value?(en.tasa||0)/100:0;
-   o.m=Math.round(r?total*r/(1-(1+r)**-o.n):total/o.n)}
-  o.parts=lineas.filter(l=>l.q.trim().toLowerCase()!='yo').map(l=>({q:l.q.trim(),m:num(l.m),paid:null}));
+   o.m=cuota()}
+  let k=0;o.parts=[];
+  for(const l of lineas){const v=num(l.m),q=l.q.trim(),yo=q.toLowerCase()=='yo';
+   if(tipo!='cuota'){if(!yo)o.parts.push({q,m:v,paid:null});continue}
+   const ks=Array.from({length:modo=='num'?v:o.n},(_,i)=>modo=='num'?k+i:i);if(modo=='num')k+=v;
+   if(!yo)o.parts.push({q,m:modo=='num'?o.m:v,ks,pagos:{}})}
   if(mi(f)<S.base)S.base=mi(f);
   S.tx.push(o);lineas=[];save()}
  if(a=='cfg'){leer();save();alert('Ajustes guardados')}
